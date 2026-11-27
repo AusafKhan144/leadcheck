@@ -118,13 +118,26 @@ Full pipeline (`--backend claude-code`, `claude-haiku-5-5`, effort low), by prom
 |---|---|---|---|---|---|---|
 | v1 | 1 | 97.7% | 0.96 | 0.05 | 2 | **no, leaked** |
 | v2 (adds "unsure" verdict) | 3 | 97.7 / 97.7 / 100% (mean 98.4%) | 1.00 | 0.00 | 2-3 | **no, leaked** |
-| v3 (examples not from eval set) | | _not yet measured_ | | | | |
+| v3 (examples not from eval set) | 3 | 100 / 100 / 100% | 1.00 | 0.00 | 2-3 | yes |
 
 **v1 and v2 numbers are not valid.** Their prompts used worked examples copied from this
 eval set ("jgray for Peter Gray", "Daniel vs Danielle", "Ortiz vs Ortega", ...): 7 of the
 rows the agent sees had their answer pattern in the prompt. v3 replaces every example with
 names that appear in neither data file, and `tests/test_prompt_leakage.py` fails if a prompt
 ever again contains both the name and the slug of an eval row.
+
+v3, per run: recall 1.00, 0/22 clean rows flagged, ~49s and ~32.6K input / ~2.8K output
+tokens on Haiku 5.5 (about $0.005 per run at API list price; nothing per-token on a
+subscription login). Rows sent to a human each run while otherwise correct: e02 and e04
+(the initials cases `klopez82`, `paul-y`) every time, plus e18 (compound surname) or e38
+(Ola / Aleksandra) once each. That human-review load, about 5-7% of rows, is the price of
+the zero false positives: the agent says "unsure" instead of guessing.
+
+How far to trust 100%: not very far on its own. The set is 43 rows, about 16 of which reach
+the agent, written by the same person who wrote the rules and the prompt, and two prompt
+revisions (v2's "unsure" verdict, v3's examples) were made while looking at it. It shows
+the design works on the cases it was built for. A credible accuracy claim needs a
+held-out set written after the prompt is frozen and run once.
 
 What v2 did show, for whatever leaked numbers are worth: the e08 failure from v1 (Peggy /
 `margaret-walsh`: the model's reason said the slug could be hers, yet it returned
