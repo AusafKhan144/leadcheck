@@ -7,7 +7,8 @@ import sys
 import time
 from pathlib import Path
 
-from .agent import DEFAULT_MODEL, LeadAgent, VerdictCache
+from .agent import DEFAULT_MODEL, VerdictCache
+from .backends import BACKENDS, make_agent
 from .pipeline import run
 from .report import load_rows, write_cleaned_csv, write_markdown_report
 from .trace import Tracer
@@ -19,6 +20,9 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="check a CSV and write cleaned CSV + report + trace")
     r.add_argument("csv", type=Path)
     r.add_argument("--no-agent", action="store_true", help="rules + reconcile only (baseline)")
+    r.add_argument("--backend", default="api", choices=BACKENDS,
+                   help="api: Claude Messages API (needs ANTHROPIC_API_KEY). "
+                        "claude-code: your local Claude Code login (local/demo use)")
     r.add_argument("--model", default=DEFAULT_MODEL)
     r.add_argument("--effort", default="low", choices=["low", "medium", "high", "xhigh", "max"])
     r.add_argument("--out", type=Path, default=Path("runs"))
@@ -33,7 +37,8 @@ def main(argv: list[str] | None = None) -> int:
     agent = None
     if not args.no_agent:
         cache = None if args.no_cache else VerdictCache(Path(".leadcheck_cache"))
-        agent = LeadAgent(model=args.model, effort=args.effort, cache=cache, tracer=tracer)
+        agent = make_agent(args.backend, model=args.model, effort=args.effort,
+                           cache=cache, tracer=tracer)
 
     rows = load_rows(args.csv)
     try:
@@ -42,8 +47,9 @@ def main(argv: list[str] | None = None) -> int:
         import anthropic
 
         if isinstance(e, anthropic.AuthenticationError):
-            print("Anthropic API authentication failed. Set ANTHROPIC_API_KEY, or run with "
-                  "--no-agent for the rules-only baseline.", file=sys.stderr)
+            print("Anthropic API authentication failed. Set ANTHROPIC_API_KEY, use "
+                  "--backend claude-code to run on your local Claude Code login, or run "
+                  "with --no-agent for the rules-only baseline.", file=sys.stderr)
             return 2
         raise
     finally:

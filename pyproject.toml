@@ -14,7 +14,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+claude-code = ["claude-agent-sdk>=0.2.172"]
+dev = ["pytest>=8", "claude-agent-sdk>=0.2.172"]
 
 [project.scripts]
 leadcheck = "leadcheck.cli:main"

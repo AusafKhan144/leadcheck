@@ -76,6 +76,7 @@ class Verdict(BaseModel):
     confidence: float = 1.0
     reason: str = ""
     decided_by: DecidedBy = "rules"
+    backend: str | None = None     # "api" / "claude-code" when the agent decided
 
     def issue_types(self, scored_only: bool = True) -> set[str]:
         return {

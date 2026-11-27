@@ -37,7 +37,8 @@ def write_markdown_report(result: RunResult, path: Path, source: str) -> None:
         f"# Lead quality report: `{source}`",
         "",
         f"Mode: **{result.mode}**"
-        + (f" · model `{s['model']}` (effort {s['effort']})" if "model" in s else ""),
+        + (f" · backend `{s['backend']}` · model `{s['model']}` (effort {s['effort']})"
+           if "model" in s else ""),
         "",
         "| Rows | OK | Fixed | Flagged for a human | Sent to agent | Time |",
         "|---:|---:|---:|---:|---:|---:|",
@@ -46,8 +47,17 @@ def write_markdown_report(result: RunResult, path: Path, source: str) -> None:
         "",
     ]
     if "input_tokens" in s:
-        cost = f"${s['cost_usd']:.4f}" if s.get("cost_usd") is not None else "n/a"
+        if s.get("cost_usd") is not None:
+            cost = f"${s['cost_usd']:.4f}"
+        elif s.get("backend") == "claude-code":
+            cost = "n/a (Claude Code subscription login)"
+        else:
+            cost = "n/a"
         lines += [f"Tokens: {s['input_tokens']:,} in / {s['output_tokens']:,} out · cost {cost}", ""]
+        if s.get("transport_counts"):
+            tc = s["transport_counts"]
+            lines += [f"Claude Code transport: {tc.get('sdk', 0)} via claude-agent-sdk, "
+                      f"{tc.get('cli', 0)} via `claude -p`", ""]
 
     lines += ["## Issues found", "", "| Issue | Rows |", "|---|---:|"]
     lines += [f"| {k} | {n} |" for k, n in issue_counts.most_common()] or ["| none | 0 |"]

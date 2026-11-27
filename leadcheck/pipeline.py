@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 
 import anthropic
 
-from .agent import LeadAgent
+from .agent import AgentBackend
 from .checks import (
     BASELINE_THRESHOLD, CLEAR_MATCH, CLEAR_MISMATCH, clean_ws, domain_matches_company,
     fix_name_case, is_role_email, match_name_handle, parse_email, parse_linkedin,
@@ -40,13 +40,17 @@ def _status(issues: list[Issue]) -> str:
     return "flagged"
 
 
-def run(rows: list[Row], agent: LeadAgent | None = None, tracer: Tracer | None = None) -> RunResult:
-    """Run the pipeline. agent=None means rules-only (the baseline)."""
+def run(rows: list[Row], agent: AgentBackend | None = None, tracer: Tracer | None = None) -> RunResult:
+    """Run the pipeline. agent=None means rules-only (the baseline).
+
+    agent is either backend (api / claude-code); both return the same AgentResult.
+    """
     tr = tracer or Tracer(console=False)
     mode = "agent" if agent else "rules-only"
     t0 = time.time()
     tr.event("run_start", None, f"{len(rows)} rows, mode={mode}"
-             + (f", model={agent.model}" if agent else ""), mode=mode, n_rows=len(rows))
+             + (f", backend={agent.name}, model={agent.model}" if agent else ""), mode=mode,
+             n_rows=len(rows), backend=agent.name if agent else None)
 
     state = BatchState()
     issues: dict[str, list[Issue]] = {r.id: [] for r in rows}
@@ -149,6 +153,7 @@ def run(rows: list[Row], agent: LeadAgent | None = None, tracer: Tracer | None =
     decided_by: dict[str, str] = {}
     confidence: dict[str, float] = {}
     reasons: dict[str, str] = {}
+    backends: dict[str, str] = {}
     agent_errors = 0
 
     for rid in ambiguous:
@@ -160,7 +165,9 @@ def run(rows: list[Row], agent: LeadAgent | None = None, tracer: Tracer | None =
             continue
 
         findings = [f"{i.type.value}: {i.detail}" for i in issues[rid]]
-        tr.event("agent_start", rid, f"ambiguous slug {state.slugs[rid]!r} ({sm.score:.2f} {sm.kind}) → agent")
+        tr.event("agent_start", rid,
+                 f"ambiguous slug {state.slugs[rid]!r} ({sm.score:.2f} {sm.kind}) → agent [{agent.name}]",
+                 backend=agent.name)
         try:
             res = agent.decide(row, state.slugs[rid], sm, state, findings)
         except anthropic.AuthenticationError:
@@ -172,13 +179,16 @@ def run(rows: list[Row], agent: LeadAgent | None = None, tracer: Tracer | None =
             err = res.error
 
         decided_by[rid] = "agent"
+        backends[rid] = agent.name
+        transport = getattr(res, "transport", None)
         if res is None or res.verdict is None:
             agent_errors += 1
             issues[rid].append(Issue(type=IssueType.NEEDS_REVIEW, field="linkedin_url",
                                      detail=f"agent could not decide ({err})", decided_by="agent"))
             confidence[rid] = 0.0
             reasons[rid] = f"agent error: {err}"
-            tr.event("agent_error", rid, f"no verdict: {err}", error=err)
+            tr.event("agent_error", rid, f"no verdict: {err}", error=err,
+                     backend=agent.name, transport=transport)
             continue
 
         v = res.verdict
@@ -197,7 +207,8 @@ def run(rows: list[Row], agent: LeadAgent | None = None, tracer: Tracer | None =
                  f"{v.status} {v.issues or ''} conf={v.confidence:.2f}"
                  f"{' (cached)' if res.cached else f' turns={res.turns}'}: {v.reason}",
                  verdict=v.model_dump(), turns=res.turns, cached=res.cached,
-                 input_tokens=res.input_tokens, output_tokens=res.output_tokens)
+                 input_tokens=res.input_tokens, output_tokens=res.output_tokens,
+                 backend=agent.name, transport=transport)
 
     # ---- 4. verdicts + apply fixes ----------------------------------------------------
     verdicts, out_rows = [], []
@@ -206,7 +217,7 @@ def run(rows: list[Row], agent: LeadAgent | None = None, tracer: Tracer | None =
         iss = issues[rid]
         by = decided_by.get(rid) or ("reconcile" if any(i.decided_by == "reconcile" for i in iss) else "rules")
         v = Verdict(row_id=rid, status=_status(iss), issues=iss,
-                    confidence=confidence.get(rid, 1.0), decided_by=by,
+                    confidence=confidence.get(rid, 1.0), decided_by=by, backend=backends.get(rid),
                     reason=reasons.get(rid) or "; ".join(i.detail for i in iss) or "all checks passed")
         verdicts.append(v)
         state.verdicts[rid] = v
@@ -228,8 +239,11 @@ def run(rows: list[Row], agent: LeadAgent | None = None, tracer: Tracer | None =
         "seconds": round(time.time() - t0, 2),
     }
     if agent:
-        stats.update(model=agent.model, effort=agent.effort, input_tokens=agent.total_input,
-                     output_tokens=agent.total_output, cost_usd=agent.cost_usd())
+        stats.update(backend=agent.name, model=agent.model, effort=agent.effort,
+                     input_tokens=agent.total_input, output_tokens=agent.total_output,
+                     cost_usd=agent.cost_usd())
+        if hasattr(agent, "transport_counts"):
+            stats["transport_counts"] = dict(agent.transport_counts)
     tr.event("run_end", None,
              f"done in {stats['seconds']}s: {counts['ok']} ok, {counts['fixed']} fixed, "
              f"{counts['flagged']} flagged ({stats['ambiguous_rows']} ambiguous"

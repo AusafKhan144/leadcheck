@@ -30,10 +30,36 @@ python -m leadcheck run data/sample_leads.csv
 python -m leadcheck run data/sample_leads.csv --no-agent    # rules-only, no API calls
 ```
 
+No API key? Run the agent step on your local Claude Code login instead:
+
+```bash
+pip install -e '.[claude-code]'     # adds claude-agent-sdk; needs Claude Code installed and logged in
+python -m leadcheck run data/sample_leads.csv --backend claude-code
+```
+
 Each run writes `runs/<timestamp>/cleaned.csv`, `report.md` and `trace.jsonl`.
 
-Flags: `--model` (default `claude-haiku-5-5`), `--effort low|medium|high|xhigh|max`,
-`--no-cache`, `--quiet`.
+Flags: `--backend api|claude-code` (default `api`), `--model` (default `claude-haiku-5-5`),
+`--effort low|medium|high|xhigh|max`, `--no-cache`, `--quiet`.
+
+### Backends
+
+| `--backend` | Runs on | How the model gets evidence |
+|---|---|---|
+| `api` (default) | Claude Messages API, needs `ANTHROPIC_API_KEY` | calls our four tools itself in a tool loop, then `submit_verdict` |
+| `claude-code` | your local Claude Code subscription login, via `claude-agent-sdk` (falls back to `claude -p --output-format json`) | our code computes the same four tool results up front; the model gets no tools and replies with one JSON object |
+
+`claude-code` mode runs on a local Claude Code subscription login, so there is no API key
+and no per-token cost to report. It is meant for local and demo use, not for production
+batches.
+
+Both backends see the same ambiguous rows and the same record, return the same
+`AgentVerdict`, and share the cache (keyed per backend), the trace and the report. The
+trace records `backend` (and for `claude-code`, `transport`: `sdk` or `cli`) on every agent
+event. In `claude-code` mode the model runs with built-in tools off, no MCP servers, no
+user/project settings or CLAUDE.md, one turn and no saved session. Invalid JSON gets one
+retry with the validation error; after that the row goes to `needs_review`. The
+confidence < 0.7 gate is the same.
 
 ## How it decides
 
@@ -73,6 +99,7 @@ cases (nicknames, initials, hash suffixes, shifted joins, foreign names, look-al
 python evals/run_eval.py --mode baseline   # no API calls
 python evals/run_eval.py --mode agent
 python evals/run_eval.py --mode both
+python evals/run_eval.py --mode both --backend claude-code   # on your Claude Code login
 ```
 
 It reports per-issue precision/recall, false-positive rate on clean rows, row-level pass
@@ -103,7 +130,9 @@ leadcheck/
   models.py     Row, Issue, Verdict, AgentVerdict (pydantic)
   checks.py     normalization, name-vs-handle scoring, email/URL checks
   reconcile.py  cross-row assignment (shifted joins)
-  agent.py      Claude tool loop, structured verdict, exact-key cache
+  agent.py      backend base + api backend (Claude tool loop), exact-key cache
+  claude_code.py  claude-code backend (claude-agent-sdk, `claude -p` fallback)
+  backends.py   --backend factory
   state.py      BatchState
   nicknames.py  English nickname table
   trace.py      JSONL trace + console output
@@ -116,7 +145,8 @@ tests/
 
 ## Status
 
-- [x] Deterministic checks, reconcile, agent loop, report, CLI, tests (28 passing, agent tested with a scripted fake client)
+- [x] Deterministic checks, reconcile, agent loop, report, CLI, tests (43 passing; both backends tested with mocked SDK / client / subprocess)
+- [x] `claude-code` backend (local Claude Code login)
 - [x] Baseline eval
-- [ ] Agent eval run with a real API key
+- [ ] Agent eval run (either backend)
 - [ ] Langfuse tracing (time-boxed, optional; JSONL trace is the primary)

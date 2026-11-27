@@ -44,7 +44,7 @@ def test_tool_then_verdict():
     ])
     res = run(ROWS, agent=LeadAgent(client=client))
     v = res.verdicts[0]
-    assert v.status == "ok" and v.decided_by == "agent"
+    assert v.status == "ok" and v.decided_by == "agent" and v.backend == "api"
     # tool result fed back to the model on turn 2
     last = client.calls[1]["messages"][-1]["content"][0]
     assert last["type"] == "tool_result" and "william" in last["content"]

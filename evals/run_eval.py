@@ -20,7 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from leadcheck.agent import DEFAULT_MODEL, LeadAgent, VerdictCache  # noqa: E402
+from leadcheck.agent import DEFAULT_MODEL, VerdictCache  # noqa: E402
+from leadcheck.backends import BACKENDS, make_agent  # noqa: E402
 from leadcheck.models import SCORED_ISSUES, IssueType, Row  # noqa: E402
 from leadcheck.pipeline import run  # noqa: E402
 from leadcheck.trace import Tracer  # noqa: E402
@@ -99,7 +100,8 @@ def print_report(name: str, s: dict) -> None:
     print(f"sent to human     {s['sent_to_human']}  (needs_review, not counted as issues)")
     st = s["stats"]
     if "input_tokens" in st:
-        cost = f"${st['cost_usd']:.4f}" if st.get("cost_usd") is not None else "n/a"
+        cost = (f"${st['cost_usd']:.4f}" if st.get("cost_usd") is not None
+                else "n/a (subscription)" if st.get("backend") == "claude-code" else "n/a")
         print(f"tokens / cost     {st['input_tokens']:,} in, {st['output_tokens']:,} out, {cost}, {st['seconds']}s")
     print(f"\n{'issue':24}{'prec':>7}{'recall':>8}{'tp':>5}{'fp':>5}{'fn':>5}")
     for t, m in s["per_type"].items():
@@ -118,6 +120,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--mode", choices=["baseline", "agent", "both"], default="both")
     ap.add_argument("--eval-set", type=Path, default=ROOT / "data" / "eval_set.csv")
+    ap.add_argument("--backend", default="api", choices=BACKENDS,
+                    help="agent backend for --mode agent/both (claude-code = local Claude Code login)")
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--effort", default="low")
     ap.add_argument("--cache", action="store_true", help="reuse exact-key cached verdicts (off by default)")
@@ -139,10 +143,11 @@ def main() -> int:
     if args.mode in ("agent", "both"):
         tr = Tracer(out_dir / "trace-agent.jsonl", console=args.trace)
         cache = VerdictCache(ROOT / ".leadcheck_cache") if args.cache else None
-        agent = LeadAgent(model=args.model, effort=args.effort, cache=cache, tracer=tr)
+        agent = make_agent(args.backend, model=args.model, effort=args.effort, cache=cache, tracer=tr)
         results["agent"] = score(run(rows, agent=agent, tracer=tr), expected, case_type)
         tr.close()
-        print_report(f"full pipeline ({args.model}, effort {args.effort})", results["agent"])
+        print_report(f"full pipeline (backend {args.backend}, {args.model}, effort {args.effort})",
+                     results["agent"])
 
     (out_dir / "results.json").write_text(json.dumps(results, indent=2, default=str))
     print(f"\nWrote {out_dir}/results.json")

@@ -1,12 +1,20 @@
-"""The LLM step: a Claude tool loop for the rows the rules can't settle.
+"""The LLM step, for the rows the rules can't settle.
 
 Only ambiguous name-vs-slug rows reach this (nicknames, initials, transliteration,
-compound surnames, near-miss names). The model gathers evidence with tools, then must
-call submit_verdict, whose input is validated against a Pydantic schema.
+compound surnames, near-miss names). Two interchangeable backends return the same
+AgentVerdict:
 
-Forced tool_choice isn't used, because Opus 5.5 / Sonnet 5.5 reject it and the model is a
-config flag. Instead: tool_choice auto + strict schemas + one nudge if the model
-answers in prose.
+- "api" (LeadAgent): a Claude Messages API tool loop. The model calls our tools, then
+  must call submit_verdict, whose input is validated against a Pydantic schema. Forced
+  tool_choice isn't used, because Opus 5.5 / Sonnet 5.5 reject it and the model is a config
+  flag. Instead: tool_choice auto + strict schemas + one nudge if the model answers in
+  prose. Needs ANTHROPIC_API_KEY.
+
+- "claude-code" (ClaudeCodeAgent, in claude_code.py): runs on the local Claude Code
+  login via claude-agent-sdk (CLI fallback). Our code computes the same tool results up
+  front; the model gets no tools and answers with one JSON object.
+
+Both share the cache, the trace events and the record the model sees.
 """
 
 from __future__ import annotations
@@ -36,7 +44,8 @@ PRICES = {
     "claude-opus-5-5": (4.00, 20.00),
 }
 
-SYSTEM_PROMPT = """\
+# Domain guidance shared by both backends.
+GUIDANCE = """\
 You review B2B lead records for data-quality defects. Each record you see has a LinkedIn
 profile slug that deterministic string checks could not confidently match or reject
 against the person's name. Decide whether the slug plausibly belongs to this person.
@@ -51,6 +60,9 @@ similar (Daniel vs Danielle, Michael vs Michelle, Natalie vs Nathan), a differen
 that merely looks similar (Ortiz vs Ortega), or a wrong initial (jgray for Peter Gray).
 A slug that clearly belongs to another row in the batch is a shifted join.
 
+"""
+
+SYSTEM_PROMPT = GUIDANCE + """\
 You cannot see LinkedIn. You judge plausibility, not truth. Use the tools to gather
 evidence, then call submit_verdict exactly once:
 - status "ok": slug plausibly belongs to this person; issues [].
@@ -108,6 +120,22 @@ TOOLS = [
 ]
 
 
+def run_tool(name: str, args: dict, row: Row, state: BatchState) -> Any:
+    """The deterministic tools. Same code whether the model calls them (api backend)
+    or we call them up front (claude-code backend)."""
+    if name == "name_slug_similarity":
+        return match_name_handle(args["full_name"], args["slug"]).model_dump()
+    if name == "nickname_variants":
+        return nickname_variants(args["first_name"])
+    if name == "find_rows_matching_slug":
+        return {"rows": state.rows_matching_slug(args["slug"], exclude_id=row.id)}
+    if name == "email_domain_matches_company":
+        domain = args["email"].rpartition("@")[2]
+        ok, detail = domain_matches_company(domain, args["company_domain"], args["company"])
+        return {"matches": ok, "detail": detail}
+    raise ValueError(f"unknown tool {name}")
+
+
 @dataclass
 class AgentResult:
     verdict: AgentVerdict | None
@@ -117,6 +145,8 @@ class AgentResult:
     cached: bool = False
     error: str | None = None
     tool_calls: list[dict] = field(default_factory=list)
+    backend: str = ""
+    transport: str | None = None   # claude-code only: "sdk" or "cli"
 
 
 class VerdictCache:
@@ -141,55 +171,83 @@ class VerdictCache:
         (self.dir / f"{key}.json").write_text(verdict.model_dump_json())
 
 
-class LeadAgent:
-    def __init__(self, client: Any = None, model: str = DEFAULT_MODEL, effort: str = "low",
-                 max_turns: int = 6, cache: VerdictCache | None = None,
-                 tracer: Tracer | None = None):
-        self.client = client if client is not None else anthropic.Anthropic()
+class AgentBackend:
+    """Shared plumbing: the record the model sees, the cache, token totals.
+
+    Subclasses implement _decide(). The pipeline only talks to decide().
+    """
+
+    name = "base"
+    prompt_version = PROMPT_VERSION
+
+    def __init__(self, model: str = DEFAULT_MODEL, effort: str = "low",
+                 cache: VerdictCache | None = None, tracer: Tracer | None = None):
         self.model = model
         self.effort = effort
-        self.max_turns = max_turns
         self.cache = cache
         self.tracer = tracer or Tracer(console=False)
         self.total_input = 0
         self.total_output = 0
 
-    # -- tools ---------------------------------------------------------------
-
-    def _run_tool(self, name: str, args: dict, row: Row, state: BatchState) -> Any:
-        if name == "name_slug_similarity":
-            return match_name_handle(args["full_name"], args["slug"]).model_dump()
-        if name == "nickname_variants":
-            return nickname_variants(args["first_name"])
-        if name == "find_rows_matching_slug":
-            return {"rows": state.rows_matching_slug(args["slug"], exclude_id=row.id)}
-        if name == "email_domain_matches_company":
-            domain = args["email"].rpartition("@")[2]
-            ok, detail = domain_matches_company(domain, args["company_domain"], args["company"])
-            return {"matches": ok, "detail": detail}
-        raise ValueError(f"unknown tool {name}")
-
-    # -- main loop -----------------------------------------------------------
-
-    def decide(self, row: Row, slug: str, slug_match: SlugMatch, state: BatchState,
-               findings: list[str]) -> AgentResult:
-        record = {
+    @staticmethod
+    def build_record(row: Row, slug: str, slug_match: SlugMatch, findings: list[str]) -> dict:
+        return {
             "row_id": row.id, "full_name": row.full_name, "title": row.title,
             "company": row.company, "company_domain": row.company_domain,
             "email": row.email, "linkedin_slug": slug,
             "rule_check": slug_match.model_dump(), "other_findings": findings,
         }
+
+    def decide(self, row: Row, slug: str, slug_match: SlugMatch, state: BatchState,
+               findings: list[str]) -> AgentResult:
+        record = self.build_record(row, slug, slug_match, findings)
         cache_key = None
         if self.cache:
             cache_key = VerdictCache.key({
-                "v": PROMPT_VERSION, "model": self.model, "effort": self.effort,
-                "record": record, "batch": state.fingerprint(),
+                "backend": self.name, "v": self.prompt_version, "model": self.model,
+                "effort": self.effort, "record": record, "batch": state.fingerprint(),
             })
             hit = self.cache.get(cache_key)
             if hit:
-                self.tracer.event("cache_hit", row.id, "exact-key cache hit, skipping model call")
-                return AgentResult(verdict=hit, cached=True)
+                self.tracer.event("cache_hit", row.id, "exact-key cache hit, skipping model call",
+                                  backend=self.name)
+                return AgentResult(verdict=hit, cached=True, backend=self.name)
 
+        res = self._decide(row, record, state)
+        res.backend = self.name
+        if res.verdict and self.cache and cache_key:
+            self.cache.put(cache_key, res.verdict)
+        return res
+
+    def _decide(self, row: Row, record: dict, state: BatchState) -> AgentResult:
+        raise NotImplementedError
+
+    def _add_usage(self, res: AgentResult, input_tokens: int, output_tokens: int) -> None:
+        res.input_tokens += input_tokens
+        res.output_tokens += output_tokens
+        self.total_input += input_tokens
+        self.total_output += output_tokens
+
+    def cost_usd(self) -> float | None:
+        p = PRICES.get(self.model)
+        if not p:
+            return None
+        return (self.total_input * p[0] + self.total_output * p[1]) / 1_000_000
+
+
+class LeadAgent(AgentBackend):
+    """API backend: Claude Messages API tool loop (needs ANTHROPIC_API_KEY)."""
+
+    name = "api"
+
+    def __init__(self, client: Any = None, model: str = DEFAULT_MODEL, effort: str = "low",
+                 max_turns: int = 6, cache: VerdictCache | None = None,
+                 tracer: Tracer | None = None):
+        super().__init__(model=model, effort=effort, cache=cache, tracer=tracer)
+        self.client = client if client is not None else anthropic.Anthropic()
+        self.max_turns = max_turns
+
+    def _decide(self, row: Row, record: dict, state: BatchState) -> AgentResult:
         messages: list[dict] = [{
             "role": "user",
             "content": "Review this lead record:\n" + json.dumps(record, ensure_ascii=False, indent=2),
@@ -208,10 +266,7 @@ class LeadAgent:
                 output_config={"effort": self.effort},
                 messages=messages,
             )
-            res.input_tokens += resp.usage.input_tokens
-            res.output_tokens += resp.usage.output_tokens
-            self.total_input += resp.usage.input_tokens
-            self.total_output += resp.usage.output_tokens
+            self._add_usage(res, resp.usage.input_tokens, resp.usage.output_tokens)
 
             if resp.stop_reason == "refusal":
                 res.error = "model declined this request"
@@ -228,7 +283,8 @@ class LeadAgent:
                     res.error = "model ended without calling submit_verdict"
                     break
                 nudged = True
-                self.tracer.event("agent_nudge", row.id, "no tool call; asking for submit_verdict")
+                self.tracer.event("agent_nudge", row.id, "no tool call; asking for submit_verdict",
+                                  backend=self.name)
                 messages.append({"role": "user",
                                  "content": "Call submit_verdict now with your decision."})
                 continue
@@ -245,14 +301,15 @@ class LeadAgent:
                                         "is_error": True, "content": f"Invalid verdict: {e}"})
                     continue
                 try:
-                    out = self._run_tool(tu.name, tu.input, row, state)
+                    out = run_tool(tu.name, tu.input, row, state)
                     content, is_err = json.dumps(out, ensure_ascii=False), False
                 except Exception as e:  # tool bugs go back to the model, not up the stack
                     content, is_err = f"Error: {e}", True
                 res.tool_calls.append({"name": tu.name, "input": tu.input, "output": content})
                 self.tracer.event("tool_call", row.id,
-                                  f"→ {tu.name}({_fmt_args(tu.input)}) = {_short(content)}",
-                                  tool=tu.name, input=tu.input, output=content, turn=turn)
+                                  f"→ {tu.name}({fmt_args(tu.input)}) = {short(content)}",
+                                  tool=tu.name, input=tu.input, output=content, turn=turn,
+                                  backend=self.name)
                 results.append({"type": "tool_result", "tool_use_id": tu.id,
                                 "content": content, **({"is_error": True} if is_err else {})})
 
@@ -262,21 +319,13 @@ class LeadAgent:
         else:
             res.error = f"no verdict after {self.max_turns} turns"
 
-        if res.verdict and self.cache and cache_key:
-            self.cache.put(cache_key, res.verdict)
         return res
 
-    def cost_usd(self) -> float | None:
-        p = PRICES.get(self.model)
-        if not p:
-            return None
-        return (self.total_input * p[0] + self.total_output * p[1]) / 1_000_000
 
-
-def _fmt_args(args: dict) -> str:
+def fmt_args(args: dict) -> str:
     return ", ".join(f"{k}={v!r}" for k, v in args.items())
 
 
-def _short(s: str, n: int = 110) -> str:
+def short(s: str, n: int = 110) -> str:
     s = s.replace("\n", " ")
     return s if len(s) <= n else s[: n - 1] + "…"
