@@ -122,3 +122,14 @@ def test_prompts_offer_an_unsure_verdict():
     from leadcheck.claude_code import CC_SYSTEM_PROMPT
     for p in (SYSTEM_PROMPT, CC_SYSTEM_PROMPT):
         assert 'status "flagged" with issues []: you are unsure' in p
+
+
+def test_cli_without_credentials_prints_help_not_traceback(tmp_path, monkeypatch, capsys):
+    from leadcheck.cli import main
+    for var in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))                     # no saved `ant` profile
+    monkeypatch.setenv("ANTHROPIC_BASE_URL", "http://127.0.0.1:9")  # nothing leaves the machine
+    code = main(["run", "data/sample_leads.csv", "--quiet", "--no-cache", "--out", str(tmp_path)])
+    assert code == 2
+    assert "--backend claude-code" in capsys.readouterr().err

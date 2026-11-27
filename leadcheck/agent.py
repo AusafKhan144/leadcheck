@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -148,7 +148,6 @@ class AgentResult:
     output_tokens: int = 0
     cached: bool = False
     error: str | None = None
-    tool_calls: list[dict] = field(default_factory=list)
     backend: str = ""
     transport: str | None = None   # claude-code only: "sdk" or "cli"
 
@@ -309,7 +308,6 @@ class LeadAgent(AgentBackend):
                     content, is_err = json.dumps(out, ensure_ascii=False), False
                 except Exception as e:  # tool bugs go back to the model, not up the stack
                     content, is_err = f"Error: {e}", True
-                res.tool_calls.append({"name": tu.name, "input": tu.input, "output": content})
                 self.tracer.event("tool_call", row.id,
                                   f"→ {tu.name}({fmt_args(tu.input)}) = {short(content)}",
                                   tool=tu.name, input=tu.input, output=content, turn=turn,

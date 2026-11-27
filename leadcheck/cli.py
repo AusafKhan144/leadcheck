@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from .agent import DEFAULT_MODEL, VerdictCache
-from .backends import BACKENDS, make_agent
+from .backends import BACKENDS, NO_CREDENTIALS_HELP, is_missing_credentials, make_agent
 from .pipeline import run
 from .report import load_rows, write_cleaned_csv, write_markdown_report
 from .trace import Tracer
@@ -43,13 +43,9 @@ def main(argv: list[str] | None = None) -> int:
     rows = load_rows(args.csv)
     try:
         result = run(rows, agent=agent, tracer=tracer)
-    except Exception as e:  # surface auth/config problems plainly
-        import anthropic
-
-        if isinstance(e, anthropic.AuthenticationError):
-            print("Anthropic API authentication failed. Set ANTHROPIC_API_KEY, use "
-                  "--backend claude-code to run on your local Claude Code login, or run "
-                  "with --no-agent for the rules-only baseline.", file=sys.stderr)
+    except Exception as e:  # surface missing/invalid credentials plainly
+        if is_missing_credentials(e):
+            print(NO_CREDENTIALS_HELP, file=sys.stderr)
             return 2
         raise
     finally:

@@ -20,6 +20,9 @@ from .state import BatchState
 from .trace import Tracer
 
 AUTO_APPLY = {IssueType.FORMATTING, IssueType.SLUG_SHIFTED, IssueType.EMAIL_SHIFTED}
+# Formatting fixes happen during normalization, so their Issue carries this marker
+# instead of a replacement value.
+ALREADY_APPLIED = "applied"
 MIN_AGENT_CONFIDENCE = 0.7
 
 
@@ -80,7 +83,7 @@ def run(rows: list[Row], agent: AgentBackend | None = None, tracer: Tracer | Non
             issues[rid].append(Issue(
                 type=IssueType.FORMATTING, field=",".join(fmt),
                 detail="; ".join(f"{f}: {a!r} -> {b!r}" for f, (a, b) in fmt.items()),
-                fix="applied"))
+                fix=ALREADY_APPLIED))
 
         if not em.valid:
             issues[rid].append(Issue(
@@ -220,11 +223,10 @@ def run(rows: list[Row], agent: AgentBackend | None = None, tracer: Tracer | Non
                     confidence=confidence.get(rid, 1.0), decided_by=by, backend=backends.get(rid),
                     reason=reasons.get(rid) or "; ".join(i.detail for i in iss) or "all checks passed")
         verdicts.append(v)
-        state.verdicts[rid] = v
 
         row = cleaned[rid]
         for i in iss:
-            if i.type in AUTO_APPLY and i.fix and i.fix != "applied":
+            if i.type in AUTO_APPLY and i.fix and i.fix != ALREADY_APPLIED:
                 row = row.model_copy(update={i.field: i.fix})
         out_rows.append(row)
         tr.event(f"{v.status}_verdict", rid,

@@ -27,7 +27,7 @@ from pydantic import ValidationError
 
 from .agent import (
     DEFAULT_MODEL, GUIDANCE, PROMPT_VERSION, AgentBackend, AgentResult, VerdictCache,
-    run_tool, short,
+    fmt_args, run_tool, short,
 )
 from .models import AgentVerdict, Row
 from .state import BatchState
@@ -150,7 +150,7 @@ class ClaudeCodeAgent(AgentBackend):
             content = json.dumps(result, ensure_ascii=False)
             out.append({"tool": name, "input": args, "output": result})
             self.tracer.event("tool_call", row.id,
-                              f"→ {name}({', '.join(f'{k}={v!r}' for k, v in args.items())}) = {short(content)}",
+                              f"→ {name}({fmt_args(args)}) = {short(content)}",
                               tool=name, input=args, output=content, turn=0,
                               precomputed=True, backend=self.name)
         return out
@@ -158,7 +158,6 @@ class ClaudeCodeAgent(AgentBackend):
     def _decide(self, row: Row, record: dict, state: BatchState) -> AgentResult:
         res = AgentResult(verdict=None)
         tools = self._tool_context(row, record, state)
-        res.tool_calls = [{"name": t["tool"], "input": t["input"], "output": t["output"]} for t in tools]
         prompt = (
             "Review this lead record:\n" + json.dumps(record, ensure_ascii=False, indent=2)
             + "\n\nDeterministic tool results (computed for you):\n"

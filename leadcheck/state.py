@@ -6,10 +6,11 @@ find_rows_matching_slug tool reads from here.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 
 from .checks import match_name_handle
-from .models import Row, Verdict
+from .models import Row
 
 
 @dataclass
@@ -19,7 +20,6 @@ class BatchState:
     emails: dict[str, str] = field(default_factory=dict)      # id -> canonical email (valid only)
     seen_urls: dict[str, str] = field(default_factory=dict)   # canonical url -> first row id
     seen_emails: dict[str, str] = field(default_factory=dict)  # canonical email -> first row id
-    verdicts: dict[str, Verdict] = field(default_factory=dict)
 
     def add(self, row: Row, slug: str | None, email: str | None) -> None:
         self.rows[row.id] = row
@@ -48,8 +48,6 @@ class BatchState:
 
     def fingerprint(self) -> str:
         """Stable identity of the batch contents, used in exact-key cache keys."""
-        import hashlib
-
         h = hashlib.sha256()
         for rid in sorted(self.rows):
             r = self.rows[rid]

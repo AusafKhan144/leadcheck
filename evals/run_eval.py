@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from leadcheck.agent import DEFAULT_MODEL, VerdictCache  # noqa: E402
-from leadcheck.backends import BACKENDS, make_agent  # noqa: E402
+from leadcheck.backends import BACKENDS, NO_CREDENTIALS_HELP, is_missing_credentials, make_agent  # noqa: E402
 from leadcheck.models import SCORED_ISSUES, IssueType, Row  # noqa: E402
 from leadcheck.pipeline import run  # noqa: E402
 from leadcheck.trace import Tracer  # noqa: E402
@@ -172,8 +172,15 @@ def main() -> int:
             tr = Tracer(out_dir / f"trace-agent{suffix}.jsonl", console=args.trace)
             cache = VerdictCache(ROOT / ".leadcheck_cache") if args.cache else None
             agent = make_agent(args.backend, model=args.model, effort=args.effort, cache=cache, tracer=tr)
-            runs.append(score(run(rows, agent=agent, tracer=tr), expected, case_type))
-            tr.close()
+            try:
+                runs.append(score(run(rows, agent=agent, tracer=tr), expected, case_type))
+            except Exception as e:
+                if is_missing_credentials(e):
+                    print(NO_CREDENTIALS_HELP, file=sys.stderr)
+                    return 2
+                raise
+            finally:
+                tr.close()
             label = f"full pipeline (backend {args.backend}, {args.model}, effort {args.effort})"
             print_report(label + (f" run {i}/{args.repeats}" if args.repeats > 1 else ""), runs[-1])
         results["agent"] = runs[0]
