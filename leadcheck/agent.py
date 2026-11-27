@@ -35,7 +35,7 @@ from .state import BatchState
 from .trace import Tracer
 
 DEFAULT_MODEL = "claude-haiku-5-5"
-PROMPT_VERSION = "v2"  # v2: explicit "unsure" verdict
+PROMPT_VERSION = "v3"  # v2: explicit "unsure" verdict; v3: examples not drawn from the eval set
 
 # USD per million tokens (input, output). Haiku 5.5 price is for prompts up to 100K tokens.
 PRICES = {
@@ -44,20 +44,21 @@ PRICES = {
     "claude-opus-5-5": (4.00, 20.00),
 }
 
-# Domain guidance shared by both backends.
+# Domain guidance shared by both backends. Examples must never come from data/eval_set.csv
+# (tests/test_prompt_leakage.py enforces this).
 GUIDANCE = """\
 You review B2B lead records for data-quality defects. Each record you see has a LinkedIn
 profile slug that deterministic string checks could not confidently match or reject
 against the person's name. Decide whether the slug plausibly belongs to this person.
 
-Things that make a slug plausibly the same person: nicknames (Bill / William), initials
-(jsmith), transliteration and accents (Сергей -> sergei, José -> jose), name order
-(zhang-wei), compound or partial surnames, added middle names, random hash suffixes
-(john-smith-4b2a17).
+Things that make a slug plausibly the same person: nicknames (Jim / James), initials
+(hwalker for Helen Walker), transliteration and accents (Дмитрий -> dmitry, Zoë -> zoe),
+name order (huang-lei for Lei Huang), compound or partial surnames, added middle names,
+random hash suffixes (ellen-ross-7c1f02).
 
 Things that make it a different person: a different given name that merely looks
-similar (Daniel vs Danielle, Michael vs Michelle, Natalie vs Nathan), a different surname
-that merely looks similar (Ortiz vs Ortega), or a wrong initial (jgray for Peter Gray).
+similar (Eric vs Erica, Joan vs Joanna), a different surname that merely looks similar
+(Castillo vs Castro), or a wrong initial (rmoore for Linda Moore).
 A slug that clearly belongs to another row in the batch is a shifted join.
 
 """

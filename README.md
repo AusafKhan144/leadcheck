@@ -107,28 +107,35 @@ It reports per-issue precision/recall, false-positive rate on clean rows, row-le
 rate, rows sent to a human, tokens and cost. `needs_review` is not counted as a defect
 claim; it is reported as human-review load.
 
-Measured results (one run each; agent = `--backend claude-code`, `claude-haiku-5-5`,
-effort low, prompt v1):
+Rules + reconcile (no model, deterministic): **81.4% (35/43)** row pass rate, precision
+0.77, recall 0.91, false-positive rate 0.27 (6/22 clean rows). All 8 failures are in the
+ambiguous band: 6 false alarms on nicknames / compound surnames, 2 misses on look-alike
+names.
 
-| | rules + reconcile | full pipeline |
-|---|---|---|
-| Row pass rate | 81.4% (35/43) | 97.7% (42/43) |
-| Micro precision / recall | 0.77 / 0.91 | 0.96 / 1.00 |
-| False-positive rate (clean rows) | 0.27 (6/22) | 0.05 (1/22) |
-| Sent to a human | 0 | 2 |
-| Rows the model saw / time | 0 / <1s | ambiguous band only / 48s, 31K in + 2.1K out tokens |
+Full pipeline (`--backend claude-code`, `claude-haiku-5-5`, effort low), by prompt version:
 
-All 8 baseline failures are in the ambiguous band: 6 false alarms on nicknames / compound
-surnames, 2 misses on look-alike names (Michael vs Michelle, Daniel vs Danielle). The agent
-fixed 7 of them.
+| Prompt | Runs | Row pass rate | Precision | False-pos rate | Sent to human | Valid? |
+|---|---|---|---|---|---|---|
+| v1 | 1 | 97.7% | 0.96 | 0.05 | 2 | **no, leaked** |
+| v2 (adds "unsure" verdict) | 3 | 97.7 / 97.7 / 100% (mean 98.4%) | 1.00 | 0.00 | 2-3 | **no, leaked** |
+| v3 (examples not from eval set) | | _not yet measured_ | | | | |
 
-The one it got wrong (e08, Peggy Walsh / `margaret-walsh`) is the honest problem: the
-model's own reason said "Peggy is a common short form of Margaret, so the slug could belong
-to this person", yet it returned `slug_mismatch` with low confidence. The nickname tool had
-even returned `margaret`. Cause: the verdict rules offered no way to say "unsure", so a
-hedge came out as a defect claim. Prompt v2 adds an explicit unsure verdict (`flagged`
-with no issues → human review). Re-measure with `--repeats 3`; one row out of 43 is within
-run-to-run noise, so a single green run proves nothing.
+**v1 and v2 numbers are not valid.** Their prompts used worked examples copied from this
+eval set ("jgray for Peter Gray", "Daniel vs Danielle", "Ortiz vs Ortega", ...): 7 of the
+rows the agent sees had their answer pattern in the prompt. v3 replaces every example with
+names that appear in neither data file, and `tests/test_prompt_leakage.py` fails if a prompt
+ever again contains both the name and the slug of an eval row.
+
+What v2 did show, for whatever leaked numbers are worth: the e08 failure from v1 (Peggy /
+`margaret-walsh`: the model's reason said the slug could be hers, yet it returned
+`slug_mismatch`, because the verdict rules had no "unsure" option) went away in all three
+runs. In its place e03 (Peter Gray / `jgray`) went to human review in 2 of 3 runs instead of
+being called a mismatch. That is a safe failure (a human sees it, nothing wrong is
+asserted), but it counts as a miss.
+
+The nickname tool's table is a standard English list (Bill/William, Peggy/Margaret, ...) and
+does cover the eval's English nicknames. That is a generic resource, not tuned to this set;
+non-English diminutives (Ola for Aleksandra) are left out on purpose.
 
 Caveat: the eval set and the rules were written by the same person, so the 100% scores on
 the purely deterministic categories (formats, role emails, domains) show the rules do what
