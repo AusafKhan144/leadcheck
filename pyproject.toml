@@ -1,0 +1,30 @@
+[project]
+name = "leadcheck"
+version = "0.1.0"
+description = "Lead-data QA agent: deterministic checks, cross-row reconcile, Claude for the ambiguous cases"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "anthropic>=2.14",
+    "pydantic>=2.7",
+    "scipy>=1.11",
+    "numpy>=1.26",
+    "rapidfuzz>=3.6",
+    "anyascii>=0.3.2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+leadcheck = "leadcheck.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["leadcheck"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

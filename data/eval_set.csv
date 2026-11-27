@@ -1,0 +1,44 @@
+id,full_name,title,company,company_domain,email,linkedin_url,expected_issues,case_type
+e01,Robert Johnson,AE,Pinecrest,pinecrest.com,robert.johnson@pinecrest.com,https://www.linkedin.com/in/rjohnson/,,initials
+e02,Katherine Lopez,SDR,Pinecrest,pinecrest.com,katherine.lopez@pinecrest.com,https://www.linkedin.com/in/klopez82/,,initials
+e03,Peter Gray,VP Sales,Pinecrest,pinecrest.com,peter.gray@pinecrest.com,https://www.linkedin.com/in/jgray-4f21a0/,slug_mismatch,initials_wrong
+e04,Paul Young,CFO,Pinecrest,pinecrest.com,paul.young@pinecrest.com,https://www.linkedin.com/in/paul-y/,,initials
+e05,Bill Henderson,CRO,Stonebridge,stonebridge.io,bill.henderson@stonebridge.io,https://www.linkedin.com/in/william-henderson/,,nickname
+e06,Bob Carter,Head of Sales,Stonebridge,stonebridge.io,bob.carter@stonebridge.io,https://www.linkedin.com/in/robert-carter-1b2c3d/,,nickname_hash
+e07,Liz Montgomery,CMO,Stonebridge,stonebridge.io,liz.montgomery@stonebridge.io,https://www.linkedin.com/in/elizabeth-montgomery/,,nickname
+e08,Peggy Walsh,Controller,Stonebridge,stonebridge.io,peggy.walsh@stonebridge.io,https://www.linkedin.com/in/margaret-walsh/,,nickname
+e09,Dick Lawson,Founder,Stonebridge,stonebridge.io,dick.lawson@stonebridge.io,https://www.linkedin.com/in/richard-lawson-55e0f1/,,nickname_hash
+e10,Michael Brown,Sales Manager,Ferrovia,ferrovia.com,michael.brown@ferrovia.com,https://www.linkedin.com/in/michelle-brown-77a1b0/,slug_mismatch,similar_name_wrong
+e11,Daniel Kim,BDR,Ferrovia,ferrovia.com,daniel.kim@ferrovia.com,https://www.linkedin.com/in/danielle-kim/,slug_mismatch,similar_name_wrong
+e12,Wei Zhang,Engineer,Ferrovia,ferrovia.com,wei.zhang@ferrovia.com,https://www.linkedin.com/in/zhang-wei/,,name_order
+e13,François Dupont,Directeur Commercial,Ferrovia,ferrovia.com,francois.dupont@ferrovia.com,https://www.linkedin.com/in/francois-dupont-a12b9c/,,accent_hash
+e14,Сергей Иванов,Head of Partnerships,Ferrovia,ferrovia.com,sergei.ivanov@ferrovia.com,https://www.linkedin.com/in/sergei-ivanov/,,transliteration
+e15,Nguyễn Văn An,Data Lead,Ferrovia,ferrovia.com,an.nguyen@ferrovia.com,https://www.linkedin.com/in/an-nguyen/,,transliteration_order
+e16,Björn Lindqvist,COO,Ferrovia,ferrovia.com,bjorn.lindqvist@ferrovia.com,https://www.linkedin.com/in/bjorn-lindqvist/,,accent
+e17,Siobhán O'Connell,Account Director,Ferrovia,ferrovia.com,siobhan.oconnell@ferrovia.com,https://www.linkedin.com/in/siobhan-oconnell/,,accent_apostrophe
+e18,María José García López,Country Manager,Ferrovia,ferrovia.com,maria.garcia@ferrovia.com,https://www.linkedin.com/in/maria-garcia/,,compound_surname
+e19,Ana Souza,Marketing,Ferrovia,ferrovia.com,ana.souza@ferrovia.com,https://www.linkedin.com/in/ana-paula-souza-3e7f10/,,middle_name_hash
+e20,Lucas Martin,SDR,Ferrovia,ferrovia.com,lucas.martin@ferrovia.com,https://www.linkedin.com/in/martin-lucas/,,name_order
+e21,Jennifer Hall,VP Marketing,Quillon,quillon.com,jennifer.hall@quillon.com,https://www.linkedin.com/in/kevin-ramos-9a8b7c/,slug_shifted,shifted_rotation
+e22,Kevin Ramos,AE,Quillon,quillon.com,kevin.ramos@quillon.com,https://www.linkedin.com/in/tara-singh/,slug_shifted,shifted_rotation
+e23,Tara Singh,RevOps,Quillon,quillon.com,tara.singh@quillon.com,https://www.linkedin.com/in/jennifer-hall/,slug_shifted,shifted_rotation
+e24,Oliver Grant,Head of Sales,Quillon,quillon.com,oliver.grant@quillon.com,https://www.linkedin.com/in/nadia-haddad/,slug_shifted,shifted_off_by_one
+e25,Nadia Haddad,SDR Lead,Quillon,quillon.com,nadia.haddad@quillon.com,https://www.linkedin.com/in/sean-murphy-2c4d6e/,slug_shifted,shifted_off_by_one
+e26,Sean Murphy,AE,Quillon,quillon.com,sean.murphy@quillon.com,https://www.linkedin.com/in/victor-pellegrini/,slug_shifted,shifted_off_by_one
+e27,Megan Foster,Growth,Lumenrail,lumenrail.com,megan.foster@gmail.com,https://www.linkedin.com/in/megan-foster/,email_domain_mismatch,email_domain
+e28,Tyler Brooks,BDR,Lumenrail,lumenrail.com,tyler.brooks@lumenrail.io,https://www.linkedin.com/in/tyler-brooks/,email_domain_mismatch,email_domain
+e29,Rachel Adams,Partnerships,Harborpoint,harborpoint.com,sales@harborpoint.com,https://www.linkedin.com/in/rachel-adams/,role_email,role_email
+e30,Omar Haddad,AE,Harborpoint,harborpoint.com,"omar.haddad@harborpoint,com",https://www.linkedin.com/in/omar-haddad/,invalid_email,invalid_email
+e31,Chloe Martin,Ops,Harborpoint,harborpoint.com,chloe.martin@harborpoint.com,https://www.linkedin.com/company/harborpoint/,invalid_linkedin_url,invalid_url
+e32, jake  morrison,SDR,Veloxa,veloxa.com,Jake.Morrison@Veloxa.com,http://linkedin.com/in/jake-morrison?originalSubdomain=uk,formatting,formatting
+e33,Emma Wilson,VP Sales,Veloxa,veloxa.com,emma.wilson@veloxa.com,https://www.linkedin.com/in/emma-wilson-0d3e5f/,,clean
+e34,Emma Wilson,VP Sales,Veloxa,veloxa.com,Emma.Wilson@veloxa.com,https://www.linkedin.com/in/emma-wilson-0d3e5f,duplicate;formatting,duplicate
+e35,Isaac Newman,AE,Veloxa,veloxa.com,ruth.cole@veloxa.com,https://www.linkedin.com/in/isaac-newman/,email_shifted,email_shifted
+e36,Ruth Cole,AE,Veloxa,veloxa.com,isaac.newman@veloxa.com,https://www.linkedin.com/in/ruth-cole/,email_shifted,email_shifted
+e37,Hiroshi Tanaka,Engineering Manager,Kumo Robotics,kumo.jp,hiroshi.tanaka@kumo.jp,https://www.linkedin.com/in/tanaka-hiroshi/,,name_order
+e38,Aleksandra Nowak,Sales Lead,Wisla Tech,wislatech.pl,a.nowak@wislatech.pl,https://www.linkedin.com/in/ola-nowak/,,nickname_foreign
+e39,Greg Fischer,AE,Wisla Tech,wislatech.pl,gregory.fischer@wislatech.pl,https://www.linkedin.com/in/greg-fischer/,,clean
+e40,Samuel Ortiz,Head of BD,Wisla Tech,wislatech.pl,samuel.ortiz@wislatech.pl,https://www.linkedin.com/in/sam-ortega-1f2e3d/,slug_mismatch,similar_name_wrong
+e41,Christine Park,Marketing,Wisla Tech,wislatech.pl,chris.park@wislatech.pl,https://www.linkedin.com/in/christine-park/,,nickname_email
+e42,Natalie Brooks,SDR,Wisla Tech,wislatech.pl,natalie.brooks@wislatech.pl,https://www.linkedin.com/in/nathan-brooks/,slug_mismatch,similar_name_wrong
+e43,Laura Bennett,COO,Wisla Tech,wislatech.pl,k.wright@wislatech.pl,https://www.linkedin.com/in/laura-bennett/,email_name_mismatch,email_name

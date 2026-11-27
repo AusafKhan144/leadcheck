@@ -1,0 +1,122 @@
+# leadcheck
+
+A QA agent for B2B lead data. It finds the bug class where a row's LinkedIn URL or email
+belongs to someone else, along with the everyday defects (bad formats, role inboxes,
+duplicates, wrong domains).
+
+The core idea: **most checks don't need an LLM.** Deterministic code handles the easy
+cases, a batch-level assignment catches shifted joins, the model only sees the
+genuinely ambiguous rows, and anything uncertain goes to a human.
+
+```mermaid
+flowchart LR
+    A[CSV] --> B[normalize]
+    B --> C[deterministic checks]
+    C --> D[batch reconcile<br/>names x slugs assignment]
+    D -->|clear| G[verdicts]
+    D -->|ambiguous only| E[Claude tool loop]
+    E -->|confidence < 0.7| H[human review]
+    E --> G
+    H --> G
+    G --> F[cleaned CSV + report.md + trace.jsonl]
+```
+
+## Quickstart
+
+```bash
+pip install -e '.[dev]'
+export ANTHROPIC_API_KEY=...        # or put it in .env, never on screen
+python -m leadcheck run data/sample_leads.csv
+python -m leadcheck run data/sample_leads.csv --no-agent    # rules-only, no API calls
+```
+
+Each run writes `runs/<timestamp>/cleaned.csv`, `report.md` and `trace.jsonl`.
+
+Flags: `--model` (default `claude-haiku-5-5`), `--effort low|medium|high|xhigh|max`,
+`--no-cache`, `--quiet`.
+
+## How it decides
+
+| Stage | What it does | LLM? |
+|---|---|---|
+| Normalize | trim/case names, lowercase emails, canonical `linkedin.com/in/<slug>/` | no |
+| Checks | email format, role inboxes (`info@`), email domain vs company, URL is a profile, duplicates, name-vs-slug score | no |
+| Reconcile | builds a names x slugs similarity matrix and solves it with `scipy.optimize.linear_sum_assignment`. A slug that clearly belongs to another row is a **shifted join**; if the right slug is elsewhere in the batch it proposes the fix. Same for emails. | no |
+| Agent | only rows whose name/slug score is in the ambiguous band (0.3 to 0.9): nicknames, initials, transliteration, compound surnames, near-miss names | yes |
+| Gate | agent confidence < 0.7, refusals and errors become `needs_review` | no |
+
+Name-vs-slug scoring is exact-token first (after transliteration: `Müller` -> `mueller`/`muller`,
+`Сергей` -> `sergey`, hash suffixes like `-4b2a17` dropped). Fuzzy similarity alone is capped
+below the "clear" line on purpose: `Daniel` vs `danielle` looks 95% similar and is a different
+person, so it goes to the agent.
+
+### The agent
+
+- Claude via the Messages API, default `claude-haiku-5-5` at effort `low`. The model is a flag.
+- Tools: `name_slug_similarity`, `nickname_variants`, `find_rows_matching_slug` (reads
+  batch state, which is the cross-row part), `email_domain_matches_company`.
+- Output: a `submit_verdict` tool with a strict schema, validated by a Pydantic model
+  (`AgentVerdict`). Invalid verdicts go back to the model as tool errors.
+- Not forced `tool_choice`: Opus 5.5 / Sonnet 5.5 reject it, and the model is configurable.
+  It uses `auto` plus strict schemas plus one nudge if the model answers in prose.
+- **Exact-key verdict cache only.** A semantic cache would hand one person's verdict to a
+  near-identical row that is a different person, which is the exact bug this tool catches.
+- **Honest limit:** it never fetches LinkedIn. It checks whether data is *plausible*, not
+  whether it is *true*.
+
+## Evals
+
+`data/eval_set.csv` has 43 labelled rows, separate from the demo file, weighted toward hard
+cases (nicknames, initials, hash suffixes, shifted joins, foreign names, look-alike names).
+
+```bash
+python evals/run_eval.py --mode baseline   # no API calls
+python evals/run_eval.py --mode agent
+python evals/run_eval.py --mode both
+```
+
+It reports per-issue precision/recall, false-positive rate on clean rows, row-level pass
+rate, rows sent to a human, tokens and cost. `needs_review` is not counted as a defect
+claim; it is reported as human-review load.
+
+Baseline (rules + reconcile, measured):
+
+| | rules + reconcile | full pipeline |
+|---|---|---|
+| Row pass rate | 81.4% (35/43) | _run `--mode agent`_ |
+| Micro precision / recall | 0.77 / 0.91 | |
+| False-positive rate (clean rows) | 0.27 (6/22) | |
+
+All 8 baseline failures are in the ambiguous band: 6 false alarms on nicknames / compound
+surnames, 2 misses on look-alike names (Michael vs Michelle, Daniel vs Danielle).
+
+Caveat: the eval set and the rules were written by the same person, so the 100% scores on
+the purely deterministic categories (formats, role emails, domains) show the rules do what
+they say, not that they generalise. The ambiguous band is the part worth measuring.
+
+## Layout
+
+```
+leadcheck/
+  cli.py        python -m leadcheck run <csv>
+  pipeline.py   orchestrates the stages
+  models.py     Row, Issue, Verdict, AgentVerdict (pydantic)
+  checks.py     normalization, name-vs-handle scoring, email/URL checks
+  reconcile.py  cross-row assignment (shifted joins)
+  agent.py      Claude tool loop, structured verdict, exact-key cache
+  state.py      BatchState
+  nicknames.py  English nickname table
+  trace.py      JSONL trace + console output
+  report.py     cleaned CSV + markdown report
+data/sample_leads.csv   20-row demo file
+data/eval_set.csv       43 labelled rows
+evals/run_eval.py
+tests/
+```
+
+## Status
+
+- [x] Deterministic checks, reconcile, agent loop, report, CLI, tests (28 passing, agent tested with a scripted fake client)
+- [x] Baseline eval
+- [ ] Agent eval run with a real API key
+- [ ] Langfuse tracing (time-boxed, optional; JSONL trace is the primary)
