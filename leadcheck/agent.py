@@ -35,7 +35,7 @@ from .state import BatchState
 from .trace import Tracer
 
 DEFAULT_MODEL = "claude-haiku-5-5"
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v2"  # v2: explicit "unsure" verdict
 
 # USD per million tokens (input, output). Haiku 5.5 price is for prompts up to 100K tokens.
 PRICES = {
@@ -70,6 +70,9 @@ evidence, then call submit_verdict exactly once:
 - status "flagged" with ["slug_shifted"]: slug belongs to another row in this batch.
   If that row's correct slug is visible and clearly this person's, also give it as
   proposed_linkedin_url (https://www.linkedin.com/in/<slug>/) and use status "fixed".
+- status "flagged" with issues []: you are unsure either way. A human will review it.
+  Use this instead of guessing. Only list "slug_mismatch" when you believe the slug
+  belongs to a different person; your issues must agree with your reason.
 - proposed_linkedin_url is "" when you have no fix.
 confidence is your probability that the verdict is correct. Below 0.7 means a human
 should look; be honest about that. Keep reason to one sentence.

@@ -107,3 +107,18 @@ def test_clear_rows_never_reach_agent():
     client = FakeClient([])
     assert run(rows, agent=LeadAgent(client=client)).verdicts[0].status == "ok"
     assert client.calls == []
+
+
+def test_unsure_verdict_goes_to_human_without_a_defect_claim():
+    client = FakeClient([resp(verdict("flagged", [], 0.6, reason="Peggy may be Margaret; unsure"))])
+    v = run(ROWS, agent=LeadAgent(client=client)).verdicts[0]
+    assert v.status == "flagged"
+    assert v.issue_types(scored_only=False) == {"needs_review"}
+    assert v.issue_types(scored_only=True) == set()
+
+
+def test_prompts_offer_an_unsure_verdict():
+    from leadcheck.agent import SYSTEM_PROMPT
+    from leadcheck.claude_code import CC_SYSTEM_PROMPT
+    for p in (SYSTEM_PROMPT, CC_SYSTEM_PROMPT):
+        assert 'status "flagged" with issues []: you are unsure' in p

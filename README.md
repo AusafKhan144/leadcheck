@@ -100,22 +100,35 @@ python evals/run_eval.py --mode baseline   # no API calls
 python evals/run_eval.py --mode agent
 python evals/run_eval.py --mode both
 python evals/run_eval.py --mode both --backend claude-code   # on your Claude Code login
+python evals/run_eval.py --mode agent --backend claude-code --repeats 3   # variance
 ```
 
 It reports per-issue precision/recall, false-positive rate on clean rows, row-level pass
 rate, rows sent to a human, tokens and cost. `needs_review` is not counted as a defect
 claim; it is reported as human-review load.
 
-Baseline (rules + reconcile, measured):
+Measured results (one run each; agent = `--backend claude-code`, `claude-haiku-5-5`,
+effort low, prompt v1):
 
 | | rules + reconcile | full pipeline |
 |---|---|---|
-| Row pass rate | 81.4% (35/43) | _run `--mode agent`_ |
-| Micro precision / recall | 0.77 / 0.91 | |
-| False-positive rate (clean rows) | 0.27 (6/22) | |
+| Row pass rate | 81.4% (35/43) | 97.7% (42/43) |
+| Micro precision / recall | 0.77 / 0.91 | 0.96 / 1.00 |
+| False-positive rate (clean rows) | 0.27 (6/22) | 0.05 (1/22) |
+| Sent to a human | 0 | 2 |
+| Rows the model saw / time | 0 / <1s | ambiguous band only / 48s, 31K in + 2.1K out tokens |
 
 All 8 baseline failures are in the ambiguous band: 6 false alarms on nicknames / compound
-surnames, 2 misses on look-alike names (Michael vs Michelle, Daniel vs Danielle).
+surnames, 2 misses on look-alike names (Michael vs Michelle, Daniel vs Danielle). The agent
+fixed 7 of them.
+
+The one it got wrong (e08, Peggy Walsh / `margaret-walsh`) is the honest problem: the
+model's own reason said "Peggy is a common short form of Margaret, so the slug could belong
+to this person", yet it returned `slug_mismatch` with low confidence. The nickname tool had
+even returned `margaret`. Cause: the verdict rules offered no way to say "unsure", so a
+hedge came out as a defect claim. Prompt v2 adds an explicit unsure verdict (`flagged`
+with no issues → human review). Re-measure with `--repeats 3`; one row out of 43 is within
+run-to-run noise, so a single green run proves nothing.
 
 Caveat: the eval set and the rules were written by the same person, so the 100% scores on
 the purely deterministic categories (formats, role emails, domains) show the rules do what

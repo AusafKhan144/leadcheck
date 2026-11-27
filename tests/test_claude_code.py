@@ -213,3 +213,9 @@ def test_parse_verdict_errors():
     assert parse_verdict("")[1]
     assert parse_verdict("[1, 2]")[1]
     assert parse_verdict('prefix {"status": "ok"} suffix')[1].startswith("schema validation failed")
+
+
+def test_unsure_verdict_goes_to_human_without_a_defect_claim():
+    fake = FakeSDK([vjson("flagged", [], 0.6, reason="Peggy may be Margaret; unsure")])
+    v = run(ROWS, agent=ClaudeCodeAgent(sdk_query=fake)).verdicts[0]
+    assert v.issue_types(scored_only=False) == {"needs_review"} and v.issue_types() == set()

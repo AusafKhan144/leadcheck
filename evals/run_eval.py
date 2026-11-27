@@ -77,6 +77,7 @@ def score(result, expected: dict[str, set[str]], case_type: dict[str, str]) -> d
         "sent_to_human": len(review),
         "per_type": per_type,
         "by_case": {k: {"pass": p, "total": n} for k, (p, n) in sorted(by_case.items())},
+        "review_rows": sorted(review),
         "failures": [
             {"row_id": r, "case": case_type[r], "expected": sorted(expected[r]),
              "predicted": sorted(pred[r]), "needs_review": r in review,
@@ -113,7 +114,27 @@ def print_report(name: str, s: dict) -> None:
         print("\nfailures:")
         for f in s["failures"]:
             print(f"  {f['row_id']} [{f['case']}] expected={f['expected']} got={f['predicted']}"
-                  f"{' +review' if f['needs_review'] else ''} :: {f['reason'][:100]}")
+                  f"{' +review' if f['needs_review'] else ''}\n      {f['reason']}")
+    review_ok = [r for r in s.get("review_rows", []) if r not in {f["row_id"] for f in s["failures"]}]
+    if review_ok:
+        print(f"\nsent to human but otherwise correct: {', '.join(review_ok)}")
+
+
+def print_repeats(runs: list[dict]) -> None:
+    n = len(runs)
+    print(f"\n=== agent across {n} runs ===")
+    print(f"{'run':>4}{'pass':>9}{'prec':>7}{'recall':>8}{'fpr':>7}{'human':>7}")
+    for i, s in enumerate(runs, 1):
+        print(f"{i:>4}{s['row_pass_rate']:>9.1%}{fmt(s['micro_precision']):>7}"
+              f"{fmt(s['micro_recall']):>8}{fmt(s['false_positive_rate']):>7}{s['sent_to_human']:>7}")
+    rates = [s["row_pass_rate"] for s in runs]
+    print(f"pass rate: mean {sum(rates) / n:.1%}, min {min(rates):.1%}, max {max(rates):.1%}")
+    fails: dict[str, int] = {}
+    for s in runs:
+        for f in s["failures"]:
+            fails[f["row_id"]] = fails.get(f["row_id"], 0) + 1
+    if fails:
+        print("rows that failed: " + ", ".join(f"{r} {k}/{n}" for r, k in sorted(fails.items())))
 
 
 def main() -> int:
@@ -127,6 +148,8 @@ def main() -> int:
     ap.add_argument("--cache", action="store_true", help="reuse exact-key cached verdicts (off by default)")
     ap.add_argument("--out", type=Path, default=ROOT / "runs")
     ap.add_argument("--trace", action="store_true", help="stream the trace to the console")
+    ap.add_argument("--repeats", type=int, default=1,
+                    help="run the agent pipeline N times (LLM verdicts vary run to run)")
     args = ap.parse_args()
 
     rows, expected, case_type = load_eval(args.eval_set)
@@ -141,13 +164,22 @@ def main() -> int:
         print_report("rules + reconcile (baseline)", results["baseline"])
 
     if args.mode in ("agent", "both"):
-        tr = Tracer(out_dir / "trace-agent.jsonl", console=args.trace)
-        cache = VerdictCache(ROOT / ".leadcheck_cache") if args.cache else None
-        agent = make_agent(args.backend, model=args.model, effort=args.effort, cache=cache, tracer=tr)
-        results["agent"] = score(run(rows, agent=agent, tracer=tr), expected, case_type)
-        tr.close()
-        print_report(f"full pipeline (backend {args.backend}, {args.model}, effort {args.effort})",
-                     results["agent"])
+        if args.cache and args.repeats > 1:
+            print("note: --cache makes repeats identical; drop --cache to measure variance")
+        runs = []
+        for i in range(1, args.repeats + 1):
+            suffix = f"-{i}" if args.repeats > 1 else ""
+            tr = Tracer(out_dir / f"trace-agent{suffix}.jsonl", console=args.trace)
+            cache = VerdictCache(ROOT / ".leadcheck_cache") if args.cache else None
+            agent = make_agent(args.backend, model=args.model, effort=args.effort, cache=cache, tracer=tr)
+            runs.append(score(run(rows, agent=agent, tracer=tr), expected, case_type))
+            tr.close()
+            label = f"full pipeline (backend {args.backend}, {args.model}, effort {args.effort})"
+            print_report(label + (f" run {i}/{args.repeats}" if args.repeats > 1 else ""), runs[-1])
+        results["agent"] = runs[0]
+        if args.repeats > 1:
+            results["agent_runs"] = runs
+            print_repeats(runs)
 
     (out_dir / "results.json").write_text(json.dumps(results, indent=2, default=str))
     print(f"\nWrote {out_dir}/results.json")
